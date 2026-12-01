@@ -8,6 +8,8 @@ and limits, boost, core hotplug, profiles, and AC/battery switching.
 
 ![CPU Frequency controls](screenshots/cpufreq-controls.png)
 
+![CPU Frequency profiles](screenshots/cpufreq-profiles.png)
+
 Created and maintained by [kimodelle](https://github.com/kimodelle).
 
 ## Install
