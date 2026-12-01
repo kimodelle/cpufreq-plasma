@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "kimodelle"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "CPU frequency monitor and power manager: per-core frequencies, governor, frequency limits, boost, offline cores, irqbalance control and profiles. Port of the GNOME Shell extension konkor/cpufreq.",
+        "Description[de]": "CPU-Frequenzüberwachung und Energieverwaltung: Frequenzen pro Kern, Taktregler, Frequenzgrenzen, Turbo-Boost, ausgeschaltete Kerne, irqbalance-Steuerung und Profile. Portierung der GNOME-Shell-Erweiterung konkor/cpufreq.",
+        "Icon": "cpu",
+        "Id": "io.github.cpufreq.plasma",
+        "License": "GPL-3.0-or-later",
+        "Name": "CPU Frequency",
+        "Name[de]": "CPU-Frequenz",
+        "Version": "1.0.0",
+        "Website": "https://github.com/konkor/cpufreq"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

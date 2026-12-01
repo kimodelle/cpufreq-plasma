@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Check that the two new KConfig keys are wired in both directions."""
+from pathlib import Path
+import json
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+root = Path(__file__).resolve().parents[2]
+failures = []
+
+def check(name, condition, detail=""):
+    if condition:
+        print(f"PASS {name}" + (f" ({detail})" if detail else ""))
+    else:
+        failures.append(name)
+        print(f"FAIL {name}" + (f" ({detail})" if detail else ""))
+
+metadata = json.loads((root / "metadata.json").read_text())
+plugin = metadata.get("KPlugin", {})
+check("metadata.id", plugin.get("Id") == "io.github.cpufreq.plasma", str(plugin.get("Id")))
+check("metadata.license", plugin.get("License") == "GPL-3.0-or-later", str(plugin.get("License")))
+check("metadata.api-version", metadata.get("X-Plasma-API-Minimum-Version") == "6.0", str(metadata.get("X-Plasma-API-Minimum-Version")))
+check("metadata.de-name", plugin.get("Name[de]") == "CPU-Frequenz", str(plugin.get("Name[de]")))
+check("metadata.de-description", "CPU-Frequenzüberwachung" in str(plugin.get("Description[de]", "")))
+
+keys = ("showScrollbar", "showSystemLoad")
+xml_path = root / "contents/config/main.xml"
+tree = ET.parse(xml_path)
+ns = {"kcfg": "http://www.kde.org/standards/kcfg/1.0"}
+entries = {e.attrib["name"]: e for e in tree.findall(".//kcfg:entry", ns)}
+for key in keys:
+    entry = entries.get(key)
+    check(f"main.xml.{key}", entry is not None)
+    if entry is not None:
+        check(f"main.xml.{key}.type", entry.attrib.get("type") == "Bool", entry.attrib.get("type", ""))
+        default = entry.find("kcfg:default", ns)
+        check(f"main.xml.{key}.default", default is not None and (default.text or "").strip() == "true")
+
+general = (root / "contents/ui/configGeneral.qml").read_text()
+for key in keys:
+    alias = f"property alias cfg_{key}: {key}.checked"
+    check(f"configGeneral.alias.{key}", alias in general)
+    check(f"configGeneral.checkbox.{key}", re.search(rf"id:\s*{key}\b", general) is not None)
+    check(f"configGeneral.default.{key}", f"cfg_{key}" in general)
+
+main = (root / "contents/ui/main.qml").read_text()
+for key in keys:
+    check(f"main.qml.{key}", f"Plasmoid.configuration.{key}" in main)
+    check(f"main.qml.pass.{key}", f"{key}: Plasmoid.configuration.{key}" in main)
+
+full = (root / "contents/ui/FullRepresentation.qml").read_text()
+for key in keys:
+    check(f"FullRepresentation.property.{key}", re.search(rf"property bool {key}\s*:\s*true", full) is not None)
+
+config = (root / "contents/config/config.qml").read_text()
+check("config.qml.general-page", "configGeneral.qml" in config, "General page source referenced")
+check("config.qml.information-page", 'source: "../ui/configInformation.qml"' in config and 'name: i18n("Information")' in config)
+check("config.qml.profiles-icon", 'icon: "folder-favorites"' in config)
+check("config.qml.information-icon", 'icon: "cpu"' in config)
+check("config.qml.no-duplicate-note-icon", 'icon: "help-about"' not in config)
+for icon_name in ("cpu-darkmode.svg", "cpu-lightmode.svg"):
+    check(f"icons.{icon_name}", (root / "contents/icons" / icon_name).is_file())
+check("icons.darkmode-white", 'stroke="#ffffff"' in (root / "contents/icons/cpu-darkmode.svg").read_text())
+check("icons.lightmode-black", 'stroke="#000000"' in (root / "contents/icons/cpu-lightmode.svg").read_text())
+check("config.qml.no-monochrome-profile-icon", 'icon: "document-save"' not in config)
+information = (root / "contents/ui/configInformation.qml").read_text()
+check("configInformation.imports", "KCM.SimpleKCM" in information)
+check("configInformation.title", 'objectName: "informationTitle"' in information and 'text: i18n("Information")' in information)
+for topic in ("Frequency", "CPU cores", "Frequency limits", "Turbo boost", "Governor", "Profiles", "IRQ balancing", "Messages and buttons", "Panel and permissions"):
+    check(f"configInformation.topic.{topic}", f'text: i18n("{topic}")' in information)
+check("configInformation.immutableTopic", 'objectName: "immutableDistrosTitle"' in information and 'text: i18n("Immutable Linux distributions")' in information)
+check("configInformation.immutableInformation", 'objectName: "immutableDistrosInformation"' in information and "read-only system image" in information)
+check("configInformation.immutableProcedure", 'objectName: "immutableDistrosProcedure"' in information and "not performed by the widget" in information)
+check("configInformation.immutableSteamDeckCommands", 'objectName: "immutableDistrosSteamDeckCommands"' in information and "btrfs property set -ts / ro false" in information)
+check("configInformation.panelSidePaddingLabel", 'objectName: "panelSidePaddingLabel"' in information and 'text: i18n("Dock icon side padding")' in information)
+check("configInformation.panelSidePaddingInformation", 'objectName: "panelSidePaddingInformation"' in information and "manual user fix" in information and "equal empty space" in information)
+
+# Side padding is consumed directly by the compact representation, not main.qml.
+padding_entry = entries.get("panelSidePadding")
+check("main.xml.panelSidePadding", padding_entry is not None)
+if padding_entry is not None:
+    check("main.xml.panelSidePadding.type", padding_entry.attrib.get("type") == "Int", padding_entry.attrib.get("type", ""))
+    padding_default = padding_entry.find("kcfg:default", ns)
+    check("main.xml.panelSidePadding.default", padding_default is not None and (padding_default.text or "").strip() == "0")
+check("configGeneral.alias.panelSidePadding", "property alias cfg_panelSidePadding: panelSidePadding.value" in general)
+check("configGeneral.checkbox.panelSidePadding", "objectName: \"panelSidePaddingSpinBox\"" in general)
+check("configGeneral.panelSidePaddingAtBottom", general.index("panelSidePaddingSpinBox") > general.index("compactCoreBars"))
+check("main.xml.no-compactWidth", entries.get("compactWidth") is None)
+check("configGeneral.noCompactWidthAlias", "cfg_compactWidth" not in general)
+check("configGeneral.noCompactWidthControl", 'objectName: "compactWidthSpinBox"' not in general)
+check("configGeneral.noWidthHelp", "minimum is 40 px" not in general)
+version_entry = entries.get("settingsVersion")
+check("main.xml.settingsVersion", version_entry is not None)
+if version_entry is not None:
+    check("main.xml.settingsVersion.type", version_entry.attrib.get("type") == "Int", version_entry.attrib.get("type", ""))
+    version_default = version_entry.find("kcfg:default", ns)
+    check("main.xml.settingsVersion.default", version_default is not None and (version_default.text or "").strip() == "0")
+for popup_key in ("popupWidth", "popupHeight"):
+    popup_entry = entries.get(popup_key)
+    check(f"main.xml.{popup_key}", popup_entry is not None)
+    if popup_entry is not None:
+        check(f"main.xml.{popup_key}.type", popup_entry.attrib.get("type") == "Int", popup_entry.attrib.get("type", ""))
+        popup_default = popup_entry.find("kcfg:default", ns)
+        check(f"main.xml.{popup_key}.default", popup_default is not None and (popup_default.text or "").strip() == "0")
+compact = (root / "contents/ui/CompactRepresentation.qml").read_text()
+check("CompactRepresentation.theme-aware-fallback", "Kirigami.Theme.textColor.hsvValue" in compact and "cpu-darkmode.svg" in compact and "cpu-lightmode.svg" in compact)
+check("CompactRepresentation.panelSidePadding", "effectivePanelSidePadding(configuration)" in compact)
+check("CompactRepresentation.autoWidth", "implicitWidth: autoCompactWidth" in compact)
+check("CompactRepresentation.layoutPreferredWidth", "Layout.preferredWidth: autoCompactWidth" in compact)
+check("CompactRepresentation.noFixedWidth", "requestedCompactWidth" not in compact and "compactScale" not in compact)
+check("main.qml.settingsMigration", "CpuFreq.migratePanelSettings(Plasmoid.configuration)" in main)
+js = (root / "contents/ui/cpufreq.js").read_text()
+check("cpufreq.effectivePanelSidePadding", "function effectivePanelSidePadding" in js)
+check("cpufreq.migratePanelSettings", "function migratePanelSettings" in js)
+check("cpufreq.popupSizeMigration", "config.popupWidth" in js and "config.popupHeight" in js)
+check("main.qml.reload-function", "function reloadWidget()" in main)
+check("main.qml.reload-wiring", "onReloadRequested: root.reloadWidget()" in main)
+check("main.qml.reload-disconnect", "readSource.disconnectSource(root.readCommand)" in main)
+check("main.qml.reload-pending-reset", "root.readPending = false" in main)
+reload_block = main.split("function reloadWidget()", 1)[1].split("function handleRead", 1)[0]
+check("main.qml.reload-preserves-state", "root.state =" not in reload_block)
+check("main.qml.reload-preserves-sensors", "root.sensorFreqs =" not in reload_block)
+check("main.qml.read-source-disconnect", "readSource.disconnectSource(sourceName)" in main)
+check("main.qml.apply-source-disconnect", "applySource.disconnectSource(sourceName)" in main)
+full_check = (root / "contents/ui/FullRepresentation.qml").read_text()
+check("FullRepresentation.reload-signal", "signal reloadRequested()" in full_check)
+check("FullRepresentation.reload-button", 'objectName: "reloadWidgetButton"' in full_check)
+check("FullRepresentation.reload-toolbutton", "ToolButton" in full_check[max(0, full_check.index('objectName: "reloadWidgetButton"') - 80):full_check.index('objectName: "reloadWidgetButton"')])
+check("FullRepresentation.footer-spacer", 'objectName: "footerRow"' in full_check and full_check.count('Item { Layout.fillWidth: true }') >= 1)
+check("FullRepresentation.footer-scrollbar-clearance", 'Layout.rightMargin: rep.contentWidthInset' in full_check)
+check("FullRepresentation.button-tooltips", full_check.count('PlasmaComponents3.ToolTip') >= 2 and 'text: i18n("Reload data")' in full_check and 'text: i18n("Settings")' in full_check)
+check("FullRepresentation.info-message-at-bottom", 'objectName: "infoMessage"' in full_check and full_check.index('// Information') < full_check.index('objectName: "infoMessage"') and full_check.index('objectName: "infoMessage"') < full_check.index('objectName: "footerRow"'))
+check("FullRepresentation.no-refresh-toolbutton", 'Accessible.name: i18n("Refresh")' not in full_check)
+check("FullRepresentation.no-refresh-signal", "signal refreshRequested()" not in full_check)
+check("FullRepresentation.no-restart-hint", 'objectName: "qmlRestartHint"' not in full_check and "plasmashell --replace" not in full_check)
+check("FullRepresentation.reload-disabled-while-applying", "enabled: !rep.applyPending" in full_check)
+check("main.qml.read-timeout", "id: readTimeout" in main and "Timed out while reading CPU data" in main)
+check("main.powermanagement-engine", 'engine: "powermanagement"' in main)
+check("main.powermanagement-sources", 'connectedSources: ["Battery", "AC Adapter"]' in main)
+check("main.powermanagement-battery", 'data["Has Battery"]' in main and 'data["Percent"]' in main)
+check("main.powermanagement-ac", 'data["Plugged in"]' in main)
+check("main.autoswitch-effective-power", "const power = root.effectivePower" in main)
+check("main.power-injection", "testPowerState" in main and "parsePowerOverride" in main)
+check("main.autoswitch-action", "CpuFreq.autoSwitchAction" in main)
+check("cpufreq.parse-power-override", "function parsePowerOverride" in js)
+check("cpufreq.autoswitch-action", "function autoSwitchAction" in js)
+check("main.test-power-default", "testPowerState" in (root / "contents/config/main.xml").read_text())
+check("FullRepresentation.display-cores", "readonly property var displayCores" in full_check)
+check("FullRepresentation.core-zero-disabled", "Number(modelData.id) !== 0" in full_check)
+check("FullRepresentation.no-fixed-core-copy", "fixedCoreText" not in full_check and 'objectName: "fixedCoreLabel"' not in full_check)
+check("FullRepresentation.no-autoswitch-copy", "AC/battery autoswitch and restore-on-login" not in full_check)
+check("FullRepresentation.turbo-label", 'text: i18n("Turbo boost")' in full_check)
+check("FullRepresentation.no-turbo-explanation", "Boost lets cores run above" not in full_check)
+check("FullRepresentation.boost-accessible-label", 'Accessible.name: i18n("Turbo boost")' in full_check)
+check("FullRepresentation.no-approval-copy", "Changes need administrator approval" not in full_check)
+check("FullRepresentation.approval-hint", 'objectName: "approvalHintLabel"' in full_check and "visible: !rep.helperInstalled" in full_check)
+check("FullRepresentation.userspace-available", "readonly property bool userspaceAvailable" in full_check)
+check("FullRepresentation.userspace-row", 'objectName: "userspaceRow"' in full_check)
+check("FullRepresentation.core-switch-model", "model: rep.displayCores" in full_check)
+check("FullRepresentation.irqbalance-row", 'objectName: "irqbalanceRow"' in full_check)
+check("FullRepresentation.irqbalance-switch", 'objectName: "irqbalanceSwitch"' in full_check)
+check("FullRepresentation.irqbalance-commit", "function commitIrqbalance" in full_check)
+check("FullRepresentation.irqbalance-detected", "readonly property bool irqbalanceDetected" in full_check)
+check("FullRepresentation.irqbalance-detected-label", 'objectName: "irqbalanceDetectedLabel"' in full_check)
+check("FullRepresentation.irqbalance-detected-text", 'IRQBALANCE DETECTED. READ INFORMATION IN THE SETTINGS AREA' in full_check)
+check("FullRepresentation.irqbalance-detected-condition", "visible: rep.hasState && rep.capabilities.cores && rep.irqbalanceDetected" in full_check)
+check("FullRepresentation.immutable-properties", "readonly property var immutableInfo" in full_check and "readonly property bool immutableDetected" in full_check)
+check("FullRepresentation.immutable-banner", 'objectName: "immutableDistroBanner"' in full_check and "visible: rep.immutableDetected" in full_check)
+check("FullRepresentation.immutable-copy", "This system is immutable: its system files are read-only." in full_check)
+check("FullRepresentation.immutable-button-disabled", "&& !rep.immutableDetected" in full_check)
+check("FullRepresentation.section-dividers", full_check.count('objectName: "sectionDivider"') == 4)
+check("FullRepresentation.limits-before-governor", full_check.index('text: i18n("Frequency limits")') < full_check.index('text: i18n("Governor")'))
+check("main.sensor-invalid-fallback", "next[sensorIndex] = kHz > 0 ? kHz : 0" in main)
+helper_source = (root / "contents/bin/cpufreqctl").read_text()
+check("helper.correct-policy-comment", "org.kde.plasma.cpufreq.set polkit action" in helper_source)
+check("helper.immutable-json", "immutable_info_json" in helper_source and '"immutable":%s' in helper_source)
+check("helper.immutable-ostree", "OSTREE_MARKER" in helper_source and "/run/ostree-booted" in helper_source)
+check("helper.immutable-mounts", "mount_is_readonly" in helper_source and "PROC_MOUNTS_FILE" in helper_source)
+check("helper.immutable-steamos", "steamos" in helper_source and "read-only-root" in helper_source)
+check("helper.irqbalance-status", "irqbalanceService" in helper_source)
+check("helper.irqbalance-action", "--irqbalance=disable|--irqbalance=enable" in helper_source)
+check("helper.irqbalance-systemctl", 'systemctl "$action" --now irqbalance.service' in helper_source)
+check("helper.irqbalance-openrc", "openrc_runlevels" in helper_source and "rc-update del" in helper_source)
+check("helper.irqbalance-openrc-state", "IRQBALANCE_STATE" in helper_source)
+check("policy.irqbalance-description", "irqbalance settings" in (root / "contents/bin/org.kde.plasma.cpufreq.policy").read_text())
+
+# Privileged setup and helper resolution.
+install_system = (root / "contents/bin/install-system.sh").read_text()
+policy = (root / "contents/bin/org.kde.plasma.cpufreq.policy").read_text()
+installer = (root / "install.sh").read_text()
+check("install-system.exists", (root / "contents/bin/install-system.sh").is_file())
+check("install-system.executable", bool((root / "contents/bin/install-system.sh").stat().st_mode & 0o111))
+check("install-system.root-check", 'if [ "$(id -u)" != "0" ]; then' in install_system)
+check("install-system.no-arguments", 'if [ "$#" -ne 0 ]; then' in install_system)
+check("install-system.self-dir", "readlink -f \"$0\"" in install_system)
+check("install-system.helper-path", 'HELPER_PATH="/usr/local/libexec/cpufreq-widget/cpufreqctl"' in install_system)
+check("install-system.policy-path", 'POLICY_PATH="/usr/share/polkit-1/actions/io.github.kde.plasma.cpufreq.policy"' in install_system)
+check("install-system.helper-mode", 'install -D -o root -g root -m 0755' in install_system)
+check("install-system.policy-mode", 'install -D -o root -g root -m 0644' in install_system)
+check("install.sh.delegates-system", 'contents/bin/install-system.sh' in installer)
+check("install.sh.system-helper-path", 'HELPER_PATH="/usr/local/libexec/cpufreq-widget/cpufreqctl"' in installer)
+check("install.sh.system-policy-path", 'POLICY_PATH="/usr/share/polkit-1/actions/io.github.kde.plasma.cpufreq.policy"' in installer)
+check("policy.action-id", 'action id="org.kde.plasma.cpufreq.set"' in policy)
+check("policy.exec-path", '/usr/local/libexec/cpufreq-widget/cpufreqctl</annotate>' in policy)
+check("main.system-helper-first", '"/usr/local/libexec/cpufreq-widget/cpufreqctl"' in main
+      and 'readonly property string systemHelperPath' in main)
+check("main.test-helper-override", 'Plasmoid.configuration.testSystemHelperPath' in main)
+check("main.test-helper-default", "testSystemHelperPath" in (root / "contents/config/main.xml").read_text())
+check("main.packaged-fallback", 'readonly property string helperPath: helperInstalled && !systemHelperUnavailable' in main
+      and ': packagedHelperPath' in main)
+check("main.helper-fallback-trigger", 'if (root.helperInstalled && !root.systemHelperUnavailable) {' in main
+      and 'root.systemHelperUnavailable = true' in main)
+check("main.helper-fallback-recovery", main.count('root.systemHelperUnavailable = false') >= 2)
+check("main.helper-fallback-decision", 'CpuFreq.shouldRetrySystemHelper(' in main)
+check("main.helper-fallback-interval", 'CpuFreq.systemHelperRetryInterval()' in main)
+check("main.helper-ready", 'state.helper.ready' in main)
+check("main.pkexec-fixed", '"/usr/bin/pkexec " + CpuFreq.shellQuote(installerPath)' in main)
+check("main.installer-path", 'Qt.resolvedUrl("../bin/install-system.sh")' in main)
+check("main.install-source-disconnect", 'helperInstallSource.disconnectSource(sourceName)' in main)
+check("FullRepresentation.monitoring-banner", 'objectName: "monitoringOnlyBanner"' in full_check)
+check("FullRepresentation.monitoring-copy", 'Monitoring only. Administrator changes need a one-time system setup.' in full_check)
+check("FullRepresentation.enable-button", 'text: rep.helperSetupRunning' in full_check and 'i18n("Enable CPU controls…")' in full_check)
+check("FullRepresentation.helper-signal", 'signal helperInstallRequested()' in full_check)
+check("popup.no-sudo-command", "sudo" not in main and "sudo" not in full_check)
+
+if failures:
+    print(f"CONFIG_KEY_RESULT=FAIL failures={len(failures)}")
+    sys.exit(1)
+print("CONFIG_KEY_RESULT=PASS")

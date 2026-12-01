@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+    <!-- Plasma's AppletPopup persists the dialog size in the applet config
+         group. Declaring these keys makes a stale saved size accessible for
+         migration; 0 lets the QML Layout preferred width/height decide. -->
+    <entry name="popupWidth" type="Int">
+        <default>0</default>
+    </entry>
+    <entry name="popupHeight" type="Int">
+        <default>0</default>
+    </entry>
+    <group name="General">
+        <!-- Panel (compact representation) -->
+        <entry name="showFrequency" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="showUnits" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="showGovernor" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="showLabel" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="labelText" type="String">
+            <default>CPU</default>
+        </entry>
+        <entry name="panelSidePadding" type="Int">
+            <default>0</default>
+        </entry>
+        <entry name="settingsVersion" type="Int">
+            <default>0</default>
+        </entry>
+
+        <!-- Colours and thresholds -->
+        <entry name="useCustomColors" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="colorNormal" type="String">
+            <default>#eff0f1</default>
+        </entry>
+        <entry name="colorWarning" type="String">
+            <default>#f67400</default>
+        </entry>
+        <entry name="colorCritical" type="String">
+            <default>#da4453</default>
+        </entry>
+        <entry name="warningThreshold" type="Int">
+            <default>70</default>
+        </entry>
+        <entry name="criticalThreshold" type="Int">
+            <default>90</default>
+        </entry>
+
+        <!-- Monitoring -->
+        <entry name="updateInterval" type="Int">
+            <default>1000</default>
+        </entry>
+        <entry name="showCoreBars" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="showScrollbar" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="showSystemLoad" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="showInactiveCores" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="textResizeEnabled" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="textScalePercent" type="Int">
+            <default>100</default>
+        </entry>
+        <entry name="animateCoreBars" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="compactCoreBars" type="Bool">
+            <default>false</default>
+        </entry>
+
+        <!-- Profiles -->
+        <entry name="profiles" type="String">
+            <default></default>
+        </entry>
+        <entry name="activeProfile" type="String">
+            <default></default>
+        </entry>
+        <entry name="restoreProfile" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="autoswitchEnabled" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="acProfile" type="String">
+            <default></default>
+        </entry>
+        <entry name="batteryProfile" type="String">
+            <default></default>
+        </entry>
+        <entry name="batteryThreshold" type="Int">
+            <default>30</default>
+        </entry>
+        <!-- Test-only deterministic power injection. Empty in normal use; the
+             live Plasma5Support powermanagement engine remains authoritative. -->
+        <entry name="testPowerState" type="String">
+            <default></default>
+        </entry>
+        <!-- Test-only helper override. Empty in normal use; when set, the
+             widget reads through that path instead of the installed helper, so
+             the fallback/resume path can be exercised on a live system
+             without touching /usr. -->
+        <entry name="testSystemHelperPath" type="String">
+            <default></default>
+        </entry>
+    </group>
+</kcfg>

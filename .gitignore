@@ -1,0 +1,16 @@
+# Freebuff project identity (local only)
+.freebuff/
+
+# Build and release output
+dist/
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Harness output
+*.log
+.tmp/
+
+# Headless render output
+tests/headless/renders/

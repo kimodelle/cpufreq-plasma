@@ -1,0 +1,21 @@
+Plasma CPUFreq widget
+=====================
+
+Created and maintained by kimodelle:
+
+    https://github.com/kimodelle
+    Copyright (C) 2026 kimodelle
+
+This widget is a KDE Plasma port of CPUFreq by konkor, the GNOME Shell CPU
+monitor and power manager:
+
+    Website: https://konkor.github.io/cpufreq/
+    GitHub:  https://github.com/konkor/cpufreq
+    Copyright (C) 2016-2023 konkor
+    GPL-3.0-or-later
+
+The bundled contents/bin/cpufreqctl helper is derived from that project's
+cpufreqctl script. The Plasma interface, profiles, configuration and
+Plasma-specific data sources were written for this port.
+
+Icons come from the active Plasma icon theme (Breeze by default).

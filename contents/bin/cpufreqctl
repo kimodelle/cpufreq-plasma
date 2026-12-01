@@ -1,0 +1,934 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# cpufreqctl - CPU frequency helper for the Plasma CPUFreq widget.
+# Reads cpufreq sysfs as an ordinary user; applies changes only as root
+# (elevated through pkexec and the org.kde.plasma.cpufreq.set polkit action).
+# Derived from cpufreqctl in konkor/cpufreq (GPL-3.0-or-later).
+
+set -u
+
+FLROOT="/sys/devices/system/cpu"
+SYSTEM_HELPER="/usr/local/libexec/cpufreq-widget/cpufreqctl"
+POLICY_PATH="/usr/share/polkit-1/actions/io.github.kde.plasma.cpufreq.policy"
+OPENRC_INITD="/etc/init.d"
+OPENRC_SERVICE="irqbalance"
+STATE_DIR="/var/lib/cpufreq-widget"
+IRQBALANCE_STATE="$STATE_DIR/irqbalance-runlevels"
+VERSION="1.0.0"
+
+json_escape() {
+    local s="${1-}"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\n'/ }"
+    s="${s//$'\t'/ }"
+    printf '%s' "$s"
+}
+
+read_raw() {
+    local v=""
+    if [ -r "$1" ]; then
+        v=$(<"$1")
+    fi
+    printf '%s' "$v"
+}
+
+read_int() {
+    local v
+    v=$(read_raw "$1")
+    case "$v" in
+        ''|*[!0-9]*) printf '0' ;;
+        *) printf '%s' "$v" ;;
+    esac
+}
+
+bool_of() {
+    if [ "${1:-0}" = "1" ]; then printf 'true'; else printf 'false'; fi
+}
+
+# ---------------------------------------------------------------------------
+# Immutable / read-only system detection
+# ---------------------------------------------------------------------------
+# Immutable distributions keep / (or /usr) read-only, either by mounting it
+# read-only or by using a read-only image/subvolume on top of a read-write
+# mount (SteamOS, OSTree). The helper and the polkit action live in system
+# directories, so they cannot be installed there until the user disables
+# immutability, which is distribution specific. Paths are overridable so the
+# detection can be exercised in tests.
+OS_RELEASE_FILE="${OS_RELEASE_FILE:-/etc/os-release}"
+PROC_MOUNTS_FILE="${PROC_MOUNTS_FILE:-/proc/mounts}"
+OSTREE_MARKER="${OSTREE_MARKER:-/run/ostree-booted}"
+STEAMOS_READONLY_CMD="${STEAMOS_READONLY_CMD:-steamos-readonly}"
+
+os_release_field() {
+    local key="$1" value=""
+    [ -r "$OS_RELEASE_FILE" ] || { printf ''; return; }
+    value=$(grep -m1 "^$key=" "$OS_RELEASE_FILE" 2>/dev/null | cut -d= -f2-)
+    value=${value%\"}
+    value=${value#\"}
+    printf '%s' "$value"
+}
+
+mount_is_readonly() {
+    # /proc/mounts fields: device mountpoint fstype options dump pass
+    local want="$1" src target fstype opts rest
+    [ -r "$PROC_MOUNTS_FILE" ] || return 1
+    while read -r src target fstype opts rest; do
+        [ "$target" = "$want" ] || continue
+        case ",$opts," in
+            *,ro,*) return 0 ;;
+        esac
+    done < "$PROC_MOUNTS_FILE"
+    return 1
+}
+
+steamos_readonly_state() {
+    # Return 0 when SteamOS reports the image as read-only, 1 when the
+    # image is writable, and 2 when the status cannot be determined. The
+    # status command is authoritative; ID=steamos alone says nothing about
+    # whether the user has already unlocked the image.
+    local status rc
+    command -v "$STEAMOS_READONLY_CMD" >/dev/null 2>&1 || return 2
+    status=$("$STEAMOS_READONLY_CMD" status 2>/dev/null)
+    rc=$?
+    status=$(printf '%s' "$status" | tr '[:upper:]' '[:lower:]')
+    case "$status" in
+        *disabled*|*writable*|*rw*) return 1 ;;
+        *enabled*|*read-only*|*readonly*) return 0 ;;
+    esac
+    if [ "$rc" -eq 0 ]; then
+        return 0
+    fi
+    return 2
+}
+
+immutable_info_json() {
+    local root_ro=0 usr_ro=0 ostree=0 steamos=0 detected=0
+    local steamos_state=2 id variant pretty reason="none"
+    mount_is_readonly / && root_ro=1
+    mount_is_readonly /usr && usr_ro=1
+    [ -e "$OSTREE_MARKER" ] && ostree=1
+    id=$(os_release_field ID)
+    variant=$(os_release_field VARIANT_ID)
+    pretty=$(os_release_field PRETTY_NAME)
+    case "$id" in
+        steamos) steamos=1 ;;
+    esac
+
+    if [ "$steamos" = "1" ]; then
+        # SteamOS keeps /run/ostree-booted after `steamos-readonly disable`.
+        # Do not treat the ID or that marker as immutable; ask the SteamOS
+        # status helper, then fall back to the actual mount state.
+        steamos_readonly_state
+        steamos_state=$?
+        if [ "$steamos_state" = "0" ]; then
+            detected=1
+            reason="steamos"
+        elif [ "$steamos_state" = "2" ] && { [ "$root_ro" = "1" ] || [ "$usr_ro" = "1" ]; }; then
+            detected=1
+            reason="read-only-root"
+        fi
+    elif [ "$root_ro" = "1" ] || [ "$usr_ro" = "1" ] || [ "$ostree" = "1" ]; then
+        detected=1
+        if [ "$ostree" = "1" ]; then
+            reason="ostree"
+        else
+            reason="read-only-root"
+        fi
+    fi
+
+    printf '{"detected":%s,"reason":"%s","rootReadOnly":%s,"usrReadOnly":%s,"ostree":%s,"steamos":%s,"id":"%s","variant":"%s","prettyName":"%s"}' \
+        "$(bool_of "$detected")" "$reason" "$(bool_of "$root_ro")" "$(bool_of "$usr_ro")" \
+        "$(bool_of "$ostree")" "$(bool_of "$steamos")" \
+        "$(json_escape "$id")" "$(json_escape "$variant")" "$(json_escape "$pretty")"
+}
+
+core_ids() {
+    local d
+    for d in "$FLROOT"/cpu[0-9]*; do
+        [ -d "$d" ] || continue
+        printf '%s\n' "${d##*/cpu}"
+    done | sort -n
+}
+
+driver_name() {
+    local d
+    d=$(read_raw "$FLROOT/cpu0/cpufreq/scaling_driver")
+    [ -n "$d" ] || d="none"
+    printf '%s' "$d"
+}
+
+cpu_model() {
+    local m
+    m=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo 2>/dev/null | head -n 1)
+    [ -n "$m" ] || m="Unknown CPU"
+    printf '%s' "$m"
+}
+
+kernel_release() {
+    local k
+    k=$(read_raw /proc/sys/kernel/osrelease)
+    [ -n "$k" ] || k="unknown"
+    printf '%s' "$k"
+}
+
+boost_kind() {
+    if [ -r "$FLROOT/intel_pstate/no_turbo" ]; then
+        printf 'no_turbo'
+    elif [ -r "$FLROOT/cpufreq/boost" ]; then
+        printf 'boost'
+    elif [ -r "$FLROOT/amd_pstate/boost" ]; then
+        printf 'amd_boost'
+    else
+        printf 'none'
+    fi
+}
+
+boost_path_for() {
+    case "$1" in
+        no_turbo) printf '%s' "$FLROOT/intel_pstate/no_turbo" ;;
+        boost) printf '%s' "$FLROOT/cpufreq/boost" ;;
+        amd_boost) printf '%s' "$FLROOT/amd_pstate/boost" ;;
+        *) printf '' ;;
+    esac
+}
+
+boost_enabled_for() {
+    local kind="$1" path value
+    path=$(boost_path_for "$kind")
+    [ -n "$path" ] || { printf '0'; return; }
+    value=$(read_int "$path")
+    if [ "$kind" = "no_turbo" ]; then
+        # no_turbo is inverted: 0 means boost is enabled.
+        if [ "$value" = "0" ]; then printf '1'; else printf '0'; fi
+    else
+        if [ "$value" = "1" ]; then printf '1'; else printf '0'; fi
+    fi
+}
+
+load_percent() {
+    local cores="$1" avg
+    avg=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)
+    [ -n "$avg" ] || avg=0
+    if [ "$cores" -lt 1 ]; then cores=1; fi
+    awk -v l="$avg" -v c="$cores" 'BEGIN { printf "%.1f", (l * 100.0) / c }' 2>/dev/null \
+        || printf '0.0'
+}
+
+throttle_counters() {
+    local ids id total=0
+    ids=$(core_ids)
+    for id in $ids; do
+        total=$(( total + $(read_int "$FLROOT/cpu$id/thermal_throttle/core_throttle_count") ))
+    done
+    printf '%s' "$total"
+}
+
+package_throttle_counters() {
+    printf '%s' "$(read_int "$FLROOT/cpu0/thermal_throttle/package_throttle_count")"
+}
+
+irqbalance_running() {
+    if command -v pgrep >/dev/null 2>&1 && pgrep -x irqbalance >/dev/null 2>&1; then
+        printf '1'
+    else
+        printf '0'
+    fi
+}
+
+openrc_runlevels() {
+    if ! command -v rc-update >/dev/null 2>&1; then
+        return
+    fi
+    rc-update show 2>/dev/null | awk -v svc="$OPENRC_SERVICE" '
+        $1 == svc {
+            for (i = 3; i <= NF; ++i)
+                print $i
+        }'
+}
+
+irqbalance_service_info() {
+    local state
+    if command -v systemctl >/dev/null 2>&1; then
+        state=$(systemctl is-enabled irqbalance.service 2>/dev/null) || true
+        case "$state" in
+            enabled|enabled-runtime|disabled|disabled-runtime)
+                printf 'systemd %s' "$state"
+                return
+                ;;
+        esac
+        # A systemd host without this unit should not silently fall through to
+        # an unrelated OpenRC installation.
+        printf 'none unavailable'
+        return
+    fi
+    if command -v rc-service >/dev/null 2>&1 \
+        && command -v rc-update >/dev/null 2>&1 \
+        && [ -x "$OPENRC_INITD/$OPENRC_SERVICE" ]; then
+        if [ -n "$(openrc_runlevels)" ]; then
+            state="enabled"
+        else
+            state="disabled"
+        fi
+        printf 'openrc %s' "$state"
+        return
+    fi
+    printf 'none unavailable'
+}
+
+irqbalance_service_json() {
+    local running="${1:-0}" manager state available=0 enabled=0
+    read -r manager state <<< "$(irqbalance_service_info)"
+    case "$state" in
+        enabled|enabled-runtime)
+            available=1
+            enabled=1
+            ;;
+        disabled|disabled-runtime)
+            available=1
+            ;;
+    esac
+    printf '{"available":%s,"enabled":%s,"running":%s,"state":"%s","manager":"%s"}' \
+        "$(bool_of "$available")" "$(bool_of "$enabled")" \
+        "$(bool_of "$running")" "$(json_escape "$state")" "$(json_escape "$manager")"
+}
+
+power_state() {
+    local ps type percent=-1 plugged=0 has_battery=0 online
+    for ps in /sys/class/power_supply/*; do
+        [ -d "$ps" ] || continue
+        type=$(read_raw "$ps/type")
+        case "$type" in
+            Battery)
+                has_battery=1
+                percent=$(read_int "$ps/capacity")
+                if [ "$percent" = "0" ]; then percent=-1; fi
+                ;;
+            Mains|USB|USB_C|USB_PD|AC|ADP*|"")
+                online=$(read_int "$ps/online")
+                if [ "$online" = "1" ]; then plugged=1; fi
+                ;;
+            *)
+                online=$(read_int "$ps/online")
+                if [ "$online" = "1" ]; then plugged=1; fi
+                ;;
+        esac
+    done
+    if [ "$has_battery" = "0" ]; then plugged=1; fi
+    printf '%s %s' "$plugged" "$percent"
+}
+
+# ---------------------------------------------------------------------------
+# Read mode
+# ---------------------------------------------------------------------------
+
+emit_state() {
+    local ids id cores_json="" first=1
+    local driver model kernel govs freqs
+    local core_count=0 online freq min_freq max_freq governor
+    local hw_min hw_max limits_min limits_max
+    local agg_governor="" governor_mixed=0 mixed_seen=0
+    local has_gov=0 has_online=0 has_limits=0 has_userspace=0
+    local throttle core_throttle package_throttle irqbalance
+    local boost_k boost_on
+    local plugged percent load
+    local messages="" msg_first=1
+
+    ids=$(core_ids)
+    for id in $ids; do
+        core_count=$((core_count + 1))
+    done
+    if [ "$core_count" -lt 1 ]; then
+        core_count=1
+    fi
+
+    driver=$(driver_name)
+    model=$(cpu_model)
+    kernel=$(kernel_release)
+    govs=$(read_raw "$FLROOT/cpu0/cpufreq/scaling_available_governors")
+    govs=${govs//$'\n'/ }
+    freqs=$(read_raw "$FLROOT/cpu0/cpufreq/scaling_available_frequencies")
+    freqs=${freqs//$'\n'/ }
+
+    hw_min=$(read_int "$FLROOT/cpu0/cpufreq/cpuinfo_min_freq")
+    hw_max=$(read_int "$FLROOT/cpu0/cpufreq/cpuinfo_max_freq")
+    limits_min=$(read_int "$FLROOT/cpu0/cpufreq/scaling_min_freq")
+    limits_max=$(read_int "$FLROOT/cpu0/cpufreq/scaling_max_freq")
+    if [ "$hw_max" = "0" ]; then hw_max="$limits_max"; fi
+    if [ "$hw_min" = "0" ]; then hw_min="$limits_min"; fi
+    if [ "$limits_max" = "0" ]; then limits_max="$hw_max"; fi
+    if [ "$limits_min" = "0" ]; then limits_min="$hw_min"; fi
+
+    for id in $ids; do
+        online=1
+        if [ -e "$FLROOT/cpu$id/online" ]; then
+            online=$(read_int "$FLROOT/cpu$id/online")
+        fi
+        freq=0
+        if [ "$online" = "1" ]; then
+            freq=$(read_int "$FLROOT/cpu$id/cpufreq/scaling_cur_freq")
+            if [ "$freq" = "0" ]; then
+                freq=$(read_int "$FLROOT/cpu$id/cpufreq/cpuinfo_cur_freq")
+            fi
+        fi
+        min_freq=$(read_int "$FLROOT/cpu$id/cpufreq/scaling_min_freq")
+        max_freq=$(read_int "$FLROOT/cpu$id/cpufreq/scaling_max_freq")
+        governor=$(read_raw "$FLROOT/cpu$id/cpufreq/scaling_governor")
+
+        if [ -e "$FLROOT/cpu$id/cpufreq/scaling_governor" ]; then has_gov=1; fi
+        if [ -e "$FLROOT/cpu$id/cpufreq/scaling_max_freq" ]; then has_limits=1; fi
+        if [ -e "$FLROOT/cpu$id/online" ]; then has_online=1; fi
+        if [ -e "$FLROOT/cpu$id/cpufreq/scaling_setspeed" ]; then has_userspace=1; fi
+
+        # Offline cores have no cpufreq directory; they must not affect the
+        # aggregate governor or be mistaken for a mixed-governor setup.
+        if [ "$online" = "1" ] && [ -n "$governor" ]; then
+            if [ -z "$agg_governor" ]; then
+                agg_governor="$governor"
+            elif [ "$governor" != "$agg_governor" ] && [ "$mixed_seen" = "0" ]; then
+                governor_mixed=1
+                mixed_seen=1
+            fi
+        fi
+
+        if [ "$first" = "1" ]; then
+            first=0
+        else
+            cores_json+=","
+        fi
+        cores_json+=$(printf '{"id":%s,"online":%s,"freq":%s,"min":%s,"max":%s,"governor":"%s","hasGovernor":%s,"hasLimits":%s,"hasOnline":%s,"hasUserspace":%s}' \
+            "$id" "$(bool_of "$online")" "$freq" "$min_freq" "$max_freq" \
+            "$(json_escape "$governor")" \
+            "$(bool_of "$has_gov")" "$(bool_of "$has_limits")" \
+            "$(bool_of "$has_online")" "$(bool_of "$has_userspace")")
+    done
+
+    if [ "$governor_mixed" = "1" ]; then agg_governor="mixed"; fi
+
+    boost_k=$(boost_kind)
+    boost_on=$(boost_enabled_for "$boost_k")
+    throttle=$(throttle_counters)
+    package_throttle=$(package_throttle_counters)
+    irqbalance=$(irqbalance_running)
+    read -r plugged percent <<< "$(power_state)"
+    load=$(load_percent "$core_count")
+    read -r load1 load5 load15 _loadrest < /proc/loadavg 2>/dev/null || true
+    load1=${load1:-0.00}
+    load5=${load5:-0.00}
+    load15=${load15:-0.00}
+
+    if [ "$load" != "0.0" ] && awk -v l="$load" 'BEGIN { exit !(l >= 90) }' 2>/dev/null; then
+        messages+="\"System overload: load at ${load}%\""
+        msg_first=0
+    elif [ "$load" != "0.0" ] && awk -v l="$load" 'BEGIN { exit !(l >= 70) }' 2>/dev/null; then
+        messages+="\"System busy: load at ${load}%\""
+        msg_first=0
+    fi
+    if [ "$throttle" != "0" ]; then
+        if [ "$msg_first" = "0" ]; then messages+=","; fi
+        messages+="\"CPU throttled: ${throttle} lost cycles\""
+        msg_first=0
+    fi
+    if [ "$irqbalance" = "1" ]; then
+        if [ "$msg_first" = "0" ]; then messages+=","; fi
+        messages+="\"irqbalance is running and may disturb core hotplug\""
+        msg_first=0
+    fi
+    if [ "$governor_mixed" = "1" ]; then
+        if [ "$msg_first" = "0" ]; then messages+=","; fi
+        messages+="\"Cores use different governors (mixed mode)\""
+        msg_first=0
+    fi
+
+    printf '{"ok":true,"version":"%s","driver":"%s","model":"%s","kernel":"%s","coreCount":%s,' \
+        "$VERSION" "$(json_escape "$driver")" "$(json_escape "$model")" "$(json_escape "$kernel")" "$core_count"
+    printf '"cores":[%s],' "$cores_json"
+    printf '"governor":"%s","governorMixed":%s,"availableGovernors":"%s","availableFrequencies":"%s",' \
+        "$(json_escape "$agg_governor")" "$(bool_of "$governor_mixed")" \
+        "$(json_escape "$govs")" "$(json_escape "$freqs")"
+    printf '"limits":{"min":%s,"max":%s,"hardwareMin":%s,"hardwareMax":%s},' \
+        "$limits_min" "$limits_max" "$hw_min" "$hw_max"
+    printf '"boost":{"supported":%s,"kind":"%s","enabled":%s},' \
+        "$(if [ "$boost_k" = "none" ]; then printf 'false'; else printf 'true'; fi)" \
+        "$boost_k" "$(bool_of "$boost_on")"
+    printf '"load":{"percent":%s,"loadavg":"%s","load1":"%s","load5":"%s","load15":"%s"},' \
+        "$load" "$load1" "$load1" "$load5" "$load15"
+    printf '"throttle":{"core":%s,"package":%s},' "$throttle" "$package_throttle"
+    printf '"irqbalance":%s,' "$(bool_of "$irqbalance")"
+    printf '"irqbalanceService":%s,' "$(irqbalance_service_json "$irqbalance")"
+    printf '"power":{"plugged":%s,"percent":%s},' "$(bool_of "$plugged")" "$percent"
+    printf '"helper":{"path":"%s","installed":%s,"policyPath":"%s","policyInstalled":%s,"ready":%s},' \
+        "$SYSTEM_HELPER" "$(if [ -x "$SYSTEM_HELPER" ]; then printf 'true'; else printf 'false'; fi)" \
+        "$POLICY_PATH" "$(if [ -f "$POLICY_PATH" ]; then printf 'true'; else printf 'false'; fi)" \
+        "$(if [ -x "$SYSTEM_HELPER" ] && [ -f "$POLICY_PATH" ]; then printf 'true'; else printf 'false'; fi)"
+    printf '"capabilities":{"governor":%s,"limits":%s,"boost":%s,"cores":%s,"userspace":%s},' \
+        "$(if [ "$has_gov" = "1" ] && [ -n "$govs" ]; then printf 'true'; else printf 'false'; fi)" \
+        "$(if [ "$has_limits" = "1" ] && [ "$hw_max" -gt "$hw_min" ]; then printf 'true'; else printf 'false'; fi)" \
+        "$(if [ "$boost_k" != "none" ]; then printf 'true'; else printf 'false'; fi)" \
+        "$(if [ "$has_online" = "1" ] && [ "$core_count" -gt 1 ]; then printf 'true'; else printf 'false'; fi)" \
+        "$(if [ "$has_userspace" = "1" ]; then printf 'true'; else printf 'false'; fi)"
+    printf '"immutable":%s,' "$(immutable_info_json)"
+    printf '"status":{"level":%s,"messages":[%s]}}\n' \
+        "$(if [ "$msg_first" = "0" ]; then printf '1'; else printf '0'; fi)" "$messages"
+}
+
+# ---------------------------------------------------------------------------
+# Apply mode (root, or pkexec-elevated)
+# ---------------------------------------------------------------------------
+
+emit_result() {
+    local ok="$1" dry="$2" message="$3"
+    local ops="$4" errors="$5"
+    printf '{"ok":%s,"dryRun":%s,"message":"%s","operations":[%s],"errors":[%s]}\n' \
+        "$(bool_of "$ok")" "$(bool_of "$dry")" "$(json_escape "$message")" "$ops" "$errors"
+    if [ "$ok" = "1" ]; then exit 0; else exit 1; fi
+}
+
+apply_settings() {
+    local -a ops=() errors=()
+    local dry_run=0 governor="" new_min="" new_max="" userspace="" boost=""
+    local -a core_args=()
+    local arg value
+
+    for arg in "$@"; do
+        case "$arg" in
+            --apply) ;;
+            --dry-run) dry_run=1 ;;
+            --governor=*) governor="${arg#*=}" ;;
+            --frequency-min=*) new_min="${arg#*=}" ;;
+            --frequency-max=*) new_max="${arg#*=}" ;;
+            --userspace=*) userspace="${arg#*=}" ;;
+            --boost=*) boost="${arg#*=}" ;;
+            --core=*) core_args+=("${arg#*=}") ;;
+            *)
+                errors+=("\"unknown argument: $(json_escape "$arg")\"")
+                ;;
+        esac
+    done
+
+    local govs
+    govs=$(read_raw "$FLROOT/cpu0/cpufreq/scaling_available_governors")
+    govs=${govs//$'\n'/ }
+
+    if [ -n "$governor" ]; then
+        if [ -z "$govs" ]; then
+            errors+=("\"no scaling governors available\"")
+        elif [[ " $govs " != *" $governor "* ]]; then
+            errors+=("\"unsupported governor: $(json_escape "$governor")\"")
+        fi
+    fi
+
+    local hw_min hw_max
+    hw_min=$(read_int "$FLROOT/cpu0/cpufreq/cpuinfo_min_freq")
+    hw_max=$(read_int "$FLROOT/cpu0/cpufreq/cpuinfo_max_freq")
+    if [ "$hw_max" = "0" ]; then
+        hw_max=$(read_int "$FLROOT/cpu0/cpufreq/scaling_max_freq")
+    fi
+
+    local current_boost_kind current_boost_on boost_will_enable=0
+    current_boost_kind=$(boost_kind)
+    current_boost_on=$(boost_enabled_for "$current_boost_kind")
+    if [ "$boost" = "1" ] && [ "$current_boost_on" = "0" ]; then
+        boost_will_enable=1
+    fi
+
+    validate_freq() {
+        local name="$1" value="$2"
+        if ! [[ "$value" =~ ^[0-9]+$ ]]; then
+            errors+=("\"invalid $name value: $(json_escape "$value")\"")
+            return 1
+        fi
+        if [ "$hw_min" -gt 0 ] && [ "$value" -lt "$hw_min" ]; then
+            errors+=("\"$name is below the hardware minimum\"")
+            return 1
+        fi
+        if [ "$hw_max" -gt 0 ] && [ "$value" -gt "$hw_max" ]; then
+            # Intel's no_turbo lowers cpuinfo_max_freq. When boost is enabled in
+            # the same request, the raised turbo ceiling only becomes visible
+            # after that write, so accept the upper bound provisionally.
+            if [ "$name" = "--frequency-max" ] && [ "$boost_will_enable" = "1" ]; then
+                return 0
+            fi
+            errors+=("\"$name is above the hardware maximum\"")
+            return 1
+        fi
+        return 0
+    }
+
+    if [ -n "$new_min" ]; then validate_freq "--frequency-min" "$new_min" || new_min=""; fi
+    if [ -n "$new_max" ]; then validate_freq "--frequency-max" "$new_max" || new_max=""; fi
+    if [ -n "$new_min" ] && [ -n "$new_max" ] && [ "$new_min" -gt "$new_max" ]; then
+        errors+=("\"minimum frequency is above maximum frequency\"")
+        new_min=""
+        new_max=""
+    fi
+
+    local avail_freqs
+    avail_freqs=$(read_raw "$FLROOT/cpu0/cpufreq/scaling_available_frequencies")
+    avail_freqs=${avail_freqs//$'\n'/ }
+    if [ -n "$userspace" ]; then
+        if ! [[ "$userspace" =~ ^[0-9]+$ ]]; then
+            errors+=("\"invalid --userspace value\"")
+        elif [ -n "$avail_freqs" ] && [[ " $avail_freqs " != *" $userspace "* ]]; then
+            errors+=("\"userspace frequency is not one of the available frequencies\"")
+        elif [ "$hw_min" -gt 0 ] && [ "$userspace" -lt "$hw_min" ]; then
+            errors+=("\"userspace frequency is below the hardware minimum\"")
+        elif [ "$hw_max" -gt 0 ] && [ "$userspace" -gt "$hw_max" ]; then
+            errors+=("\"userspace frequency is above the hardware maximum\"")
+        fi
+    fi
+
+    if [ -n "$boost" ]; then
+        if [ "$boost" != "0" ] && [ "$boost" != "1" ]; then
+            errors+=("\"invalid --boost value\"")
+        elif [ "$(boost_kind)" = "none" ]; then
+            errors+=("\"boost control is not supported on this CPU\"")
+        fi
+    fi
+
+    local -A core_actions=()
+    local core_spec core_id core_action
+    for core_spec in "${core_args[@]:-}"; do
+        [ -n "$core_spec" ] || continue
+        if ! [[ "$core_spec" =~ ^([0-9]+):(on|off)$ ]]; then
+            errors+=("\"invalid --core value: $(json_escape "$core_spec")\"")
+            continue
+        fi
+        core_id="${BASH_REMATCH[1]}"
+        core_action="${BASH_REMATCH[2]}"
+        if [ ! -d "$FLROOT/cpu$core_id" ]; then
+            errors+=("\"CPU core $core_id does not exist\"")
+            continue
+        fi
+        if [ ! -e "$FLROOT/cpu$core_id/online" ]; then
+            errors+=("\"CPU core $core_id cannot be switched on or off\"")
+            continue
+        fi
+        if [ "$core_id" = "0" ] && [ "$core_action" = "off" ]; then
+            errors+=("\"CPU core 0 cannot be switched off\"")
+            continue
+        fi
+        core_actions["$core_id"]="$core_action"
+    done
+
+    if [ "${#errors[@]}" -gt 0 ]; then
+        local err_json="" e
+        local first_err=1
+        for e in "${errors[@]}"; do
+            if [ "$first_err" = "1" ]; then first_err=0; else err_json+=","; fi
+            err_json+="$e"
+        done
+        emit_result 0 "$dry_run" "validation failed" "" "$err_json"
+    fi
+
+    write_sysfs() {
+        local path="$1" value="$2"
+        if [ "$dry_run" = "1" ]; then
+            ops+=("\"write $(json_escape "$path") = $(json_escape "$value")\"")
+            return 0
+        fi
+        if ! printf '%s\n' "$value" > "$path" 2>/dev/null; then
+            errors+=("\"failed to write $path\"")
+            return 1
+        fi
+        ops+=("\"write $(json_escape "$path") = $(json_escape "$value")\"")
+        return 0
+    }
+
+    local id governor_applied=0
+    local ids
+    ids=$(core_ids)
+
+    # Boost first: enabling turbo raises cpuinfo_max_freq before limits are written.
+    if [ -n "$boost" ]; then
+        local kind path value
+        kind=$(boost_kind)
+        path=$(boost_path_for "$kind")
+        if [ "$kind" = "no_turbo" ]; then
+            if [ "$boost" = "1" ]; then value=0; else value=1; fi
+        else
+            value="$boost"
+        fi
+        if [ -n "$path" ]; then
+            write_sysfs "$path" "$value"
+        fi
+    fi
+
+    core_is_online() {
+        local id="$1"
+        if [ ! -e "$FLROOT/cpu$id/online" ]; then
+            return 0
+        fi
+        if [ "$(read_int "$FLROOT/cpu$id/online")" = "1" ]; then
+            return 0
+        fi
+        # In a dry run the online write has not happened yet, but a planned
+        # online action must still make the following policy writes visible.
+        if [ "$dry_run" = "1" ] && [ "${core_actions[$id]:-}" = "on" ]; then
+            return 0
+        fi
+        return 1
+    }
+
+    # Bring cores online before writing governor/limits so a profile that
+    # restores both a core and its policy does not leave that core in a
+    # different governor than the rest of the package.
+    for core_id in "${!core_actions[@]}"; do
+        local action="${core_actions[$core_id]}"
+        if [ "$action" = "on" ]; then
+            write_sysfs "$FLROOT/cpu$core_id/online" "1"
+        else
+            write_sysfs "$FLROOT/cpu$core_id/online" "0"
+        fi
+    done
+
+    if [ -n "$governor" ]; then
+        for id in $ids; do
+            core_is_online "$id" || continue
+            if [ -e "$FLROOT/cpu$id/cpufreq/scaling_governor" ]; then
+                write_sysfs "$FLROOT/cpu$id/cpufreq/scaling_governor" "$governor" && governor_applied=1
+            fi
+        done
+    fi
+
+    if [ -n "$new_min" ] || [ -n "$new_max" ]; then
+        for id in $ids; do
+            core_is_online "$id" || continue
+            local path="$FLROOT/cpu$id/cpufreq"
+            [ -w "$path/scaling_min_freq" ] || [ -e "$path/scaling_min_freq" ] || continue
+            local cur_min cur_max target_min target_max
+            cur_min=$(read_int "$path/scaling_min_freq")
+            cur_max=$(read_int "$path/scaling_max_freq")
+            target_min="$cur_min"
+            target_max="$cur_max"
+            if [ -n "$new_min" ]; then target_min="$new_min"; fi
+            if [ -n "$new_max" ]; then target_max="$new_max"; fi
+            if [ "$target_min" -gt "$target_max" ]; then target_min="$target_max"; fi
+            if [ "$target_max" -lt "$target_min" ]; then target_max="$target_min"; fi
+            if [ "$target_max" -lt "$cur_min" ]; then
+                write_sysfs "$path/scaling_max_freq" "$target_max"
+                write_sysfs "$path/scaling_min_freq" "$target_min"
+            else
+                write_sysfs "$path/scaling_min_freq" "$target_min"
+                write_sysfs "$path/scaling_max_freq" "$target_max"
+            fi
+        done
+    fi
+
+    if [ -n "$userspace" ]; then
+        for id in $ids; do
+            core_is_online "$id" || continue
+            if [ -e "$FLROOT/cpu$id/cpufreq/scaling_setspeed" ]; then
+                write_sysfs "$FLROOT/cpu$id/cpufreq/scaling_setspeed" "$userspace"
+            fi
+        done
+    fi
+
+    local ops_json="" err_json="" first=1 item
+    for item in "${ops[@]}"; do
+        if [ "$first" = "1" ]; then first=0; else ops_json+=","; fi
+        ops_json+="$item"
+    done
+    first=1
+    for item in "${errors[@]}"; do
+        if [ "$first" = "1" ]; then first=0; else err_json+=","; fi
+        err_json+="$item"
+    done
+
+    if [ "${#errors[@]}" -gt 0 ]; then
+        emit_result 0 "$dry_run" "some changes failed" "$ops_json" "$err_json"
+    fi
+    if [ "$governor_applied" = "1" ] || [ -n "$new_min" ] || [ -n "$new_max" ] || [ -n "$boost" ] || [ -n "$userspace" ] || [ "${#core_actions[@]}" -gt 0 ]; then
+        emit_result 1 "$dry_run" "settings applied" "$ops_json" ""
+    fi
+    emit_result 1 "$dry_run" "nothing to change" "$ops_json" ""
+}
+
+irqbalance_settings() {
+    local dry_run=0 action="" arg
+    local -a errors=()
+    for arg in "$@"; do
+        case "$arg" in
+            --apply) ;;
+            --dry-run) dry_run=1 ;;
+            --irqbalance=disable|--irqbalance=enable) action="${arg#*=}" ;;
+            *)
+                errors+=("cannot combine irqbalance control with CPU settings: $(json_escape "$arg")")
+                ;;
+        esac
+    done
+
+    if [ -z "$action" ]; then
+        errors+=("missing --irqbalance=disable or --irqbalance=enable")
+    fi
+
+    if [ "${#errors[@]}" -gt 0 ]; then
+        local errors_json="" first_error=1 error
+        for error in "${errors[@]}"; do
+            if [ "$first_error" = "1" ]; then first_error=0; else errors_json+=","; fi
+            errors_json+="\"$(json_escape "$error")\""
+        done
+        emit_result 0 "$dry_run" "validation failed" "" "$errors_json"
+    fi
+
+    local manager service_state
+    read -r manager service_state <<< "$(irqbalance_service_info)"
+    if [ "$manager" = "none" ] || [ "$service_state" = "unavailable" ]; then
+        emit_result 0 "$dry_run" "irqbalance service is not available" "" \
+            '"no supported systemd or OpenRC irqbalance service found"'
+    fi
+
+    local -a operations=()
+    local runlevels="" runlevel_text="" operation=""
+    if [ "$manager" = "systemd" ]; then
+        operation="systemctl $action --now irqbalance.service"
+        operations+=("$operation")
+    elif [ "$manager" = "openrc" ]; then
+        if [ "$action" = "disable" ]; then
+            runlevels=$(openrc_runlevels)
+            if [ -n "$runlevels" ]; then
+                runlevel_text=$(printf '%s' "$runlevels" | tr '\n' ' ')
+                runlevel_text=${runlevel_text% }
+                operations+=("rc-update del $OPENRC_SERVICE $runlevel_text")
+            fi
+            operations+=("rc-service $OPENRC_SERVICE stop")
+        else
+            if [ -f "$IRQBALANCE_STATE" ]; then
+                runlevels=$(tr '\n' ' ' < "$IRQBALANCE_STATE")
+                runlevels=${runlevels% }
+            fi
+            runlevels=${runlevels:-default}
+            operations+=("rc-update add $OPENRC_SERVICE $runlevels")
+            operations+=("rc-service $OPENRC_SERVICE start")
+        fi
+    else
+        emit_result 0 "$dry_run" "irqbalance service is not available" "" \
+            '"no supported systemd or OpenRC irqbalance service found"'
+    fi
+
+    local operations_json="" first_operation=1 item
+    for item in "${operations[@]}"; do
+        if [ "$first_operation" = "1" ]; then first_operation=0; else operations_json+=","; fi
+        operations_json+="\"$(json_escape "$item")\""
+    done
+
+    if [ "$dry_run" = "1" ]; then
+        local verb="disable"
+        if [ "$action" = "enable" ]; then verb="enable"; fi
+        emit_result 1 1 "would $verb irqbalance" "$operations_json" ""
+    fi
+
+    local output="" command_output="" rc=0
+    if [ "$manager" = "systemd" ]; then
+        if command_output=$(systemctl "$action" --now irqbalance.service 2>&1); then
+            rc=0
+        else
+            rc=1
+            output="$command_output"
+        fi
+    elif [ "$action" = "disable" ]; then
+        if [ -n "$runlevels" ]; then
+            if ! mkdir -p "$STATE_DIR" 2>/dev/null \
+                || ! printf '%s\n' "$runlevels" > "$IRQBALANCE_STATE"; then
+                emit_result 0 0 "could not save irqbalance runlevels" "" \
+                    '"cannot write the OpenRC runlevel state file"'
+            fi
+            if ! command_output=$(rc-update del "$OPENRC_SERVICE" $runlevels 2>&1); then
+                rc=1
+                output="$command_output"
+            fi
+        fi
+        if [ "$rc" = "0" ]; then
+            if ! command_output=$(rc-service "$OPENRC_SERVICE" stop 2>&1); then
+                rc=1
+                output="$command_output"
+            fi
+        fi
+    else
+        runlevels=$(tr '\n' ' ' < "$IRQBALANCE_STATE" 2>/dev/null || true)
+        runlevels=${runlevels% }
+        runlevels=${runlevels:-default}
+        if ! command_output=$(rc-update add "$OPENRC_SERVICE" $runlevels 2>&1); then
+            rc=1
+            output="$command_output"
+        fi
+        if [ "$rc" = "0" ]; then
+            if ! command_output=$(rc-service "$OPENRC_SERVICE" start 2>&1); then
+                rc=1
+                output="$command_output"
+            fi
+        fi
+        if [ "$rc" = "0" ]; then
+            rm -f "$IRQBALANCE_STATE" 2>/dev/null || true
+        fi
+    fi
+
+    local verb="disabled"
+    if [ "$action" = "enable" ]; then verb="enabled"; fi
+    if [ "$rc" = "0" ]; then
+        emit_result 1 0 "irqbalance $verb" "$operations_json" ""
+    fi
+
+    output=${output//$'\n'/ }
+    emit_result 0 0 "could not $action irqbalance" "" \
+        "\"$(json_escape "$output")\""
+}
+
+usage() {
+    cat <<'EOF'
+cpufreqctl - CPU frequency helper for the Plasma CPUFreq widget
+
+Read mode (no privileges required):
+  --json                     Print the current CPU state as JSON
+  --version                  Print the helper version
+  --help                     Show this help
+
+Apply mode (root; the widget elevates through pkexec):
+  --apply --dry-run          Print the sysfs writes that would happen
+  --apply [--governor=NAME] [--frequency-min=KHZ] [--frequency-max=KHZ]
+          [--userspace=KHZ] [--boost=0|1] [--core=ID:on|off ...]
+  --apply --irqbalance=disable|enable
+                             Stop/disable or enable/start irqbalance
+
+Values are validated against the CPUs available governors, available
+frequencies and hardware frequency range before anything is written.
+EOF
+}
+
+main() {
+    local arg mode="read" irqbalance_action=""
+    for arg in "$@"; do
+        case "$arg" in
+            --json|--read) mode="read" ;;
+            --apply) mode="apply" ;;
+            --irqbalance=*) mode="apply"; irqbalance_action="${arg#*=}" ;;
+            --version) printf '%s\n' "$VERSION"; exit 0 ;;
+            --help|-h) usage; exit 0 ;;
+        esac
+    done
+
+    if [ "$mode" = "apply" ]; then
+        local dry_run=0
+        for arg in "$@"; do
+            if [ "$arg" = "--dry-run" ]; then dry_run=1; fi
+        done
+        if [ "$dry_run" = "0" ] && [ "$(id -u)" != "0" ]; then
+            if [ -x "$SYSTEM_HELPER" ] && [ -f "$POLICY_PATH" ]; then
+                exec pkexec "$SYSTEM_HELPER" "$@"
+            fi
+            printf '{"ok":false,"error":"helper-missing","message":"system helper is not installed"}\n'
+            exit 3
+        fi
+        if [ -n "$irqbalance_action" ]; then
+            irqbalance_settings "$@"
+            exit 0
+        fi
+        apply_settings "$@"
+        exit 0
+    fi
+
+    emit_state
+}
+
+main "$@"

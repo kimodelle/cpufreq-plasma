@@ -1,0 +1,367 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: cpufreq-plasma 1.0.0\n"
+"Report-Msgid-Bugs-To: https://github.com/kimodelle\n"
+"POT-Creation-Date: 2026-11-14 00:00+0000\n"
+"PO-Revision-Date: 2026-11-14 00:00+0000\n"
+"Last-Translator: kimodelle\n"
+"Language-Team: German\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "General"
+msgstr "Allgemein"
+
+msgid "Profiles"
+msgstr "Profile"
+
+msgid "Information"
+msgstr "Informationen"
+
+msgid "mixed"
+msgstr "gemischt"
+
+msgid "Core %1"
+msgstr "Kern %1"
+
+msgid "offline"
+msgstr "offline"
+
+msgid "Mixed"
+msgstr "Gemischt"
+
+msgid "CPU Frequency"
+msgstr "CPU-Frequenz"
+
+msgid "%1 • kernel %2"
+msgstr "%1 • Kernel %2"
+
+msgid "Reading CPU information…"
+msgstr "CPU-Informationen werden gelesen…"
+
+msgid "Load %1"
+msgstr "Last %1"
+
+msgid "IRQ balancing"
+msgstr "IRQ-Balancierung"
+
+msgid "Stops and disables the irqbalance service so it cannot move IRQs while cores are hotplugged."
+msgstr "Hält den irqbalance-Dienst an und deaktiviert ihn, damit er IRQs beim Hotplug von Kernen nicht verschieben kann."
+
+msgid "Disable irqbalance"
+msgstr "irqbalance deaktivieren"
+
+msgid "Frequency"
+msgstr "Frequenz"
+
+msgid "Average %1"
+msgstr "Durchschnitt %1"
+
+msgid "Maximum %1"
+msgstr "Maximum %1"
+
+msgid "%1 threads"
+msgstr "%1 Threads"
+
+msgid "Driver: %1"
+msgstr "Treiber: %1"
+
+msgid "Governor: %1"
+msgstr "Taktregler: %1"
+
+msgid "Limits %1 – %2"
+msgstr "Grenzen %1 – %2"
+
+msgid "Load average: %1  •  %2% of online cores"
+msgstr "Durchschnittslast: %1  •  %2 % der Online-Kerne"
+
+msgid "System overload: load at %1%"
+msgstr "Systemüberlastung: Last bei %1 %"
+
+msgid "System busy: load at %1%"
+msgstr "System ausgelastet: Last bei %1 %"
+
+msgid "CPU throttled: %1 lost cycles"
+msgstr "CPU gedrosselt: %1 verlorene Zyklen"
+
+msgid "irqbalance is running and may disturb core hotplug"
+msgstr "irqbalance läuft und kann das Hotplugging von Kernen beeinträchtigen"
+
+msgid "Cores use different governors (mixed mode)"
+msgstr "Kerne verwenden unterschiedliche Taktregler (gemischter Modus)"
+
+msgid "CPU cores"
+msgstr "CPU-Kerne"
+
+msgid "IRQBALANCE DETECTED. READ INFORMATION IN THE SETTINGS AREA"
+msgstr "IRQBALANCE ERKANNT. LESEN SIE DIE INFORMATIONEN IM EINSTELLUNGSBEREICH"
+
+msgid "Frequency limits"
+msgstr "Frequenzgrenzen"
+
+msgid "Minimum"
+msgstr "Minimum"
+
+msgid "Maximum"
+msgstr "Maximum"
+
+msgid "Turbo boost"
+msgstr "Turbo-Boost"
+
+msgid "Governor"
+msgstr "Taktregler"
+
+msgid "Fixed frequency"
+msgstr "Feste Frequenz"
+
+msgid "Apply"
+msgstr "Anwenden"
+
+msgid "Delete"
+msgstr "Löschen"
+
+msgid "Profile name"
+msgstr "Profilname"
+
+msgid "Save current"
+msgstr "Speichern"
+
+msgid "Rename"
+msgstr "Umbenennen"
+
+msgid "PowerDevil may reset governor and limits when the power profile changes."
+msgstr "PowerDevil kann den Taktregler und die Grenzen zurücksetzen, wenn das Energieprofil wechselt."
+
+msgid "Monitoring only. Administrator changes need a one-time system setup."
+msgstr "Nur Überwachung. Änderungen durch den Administrator erfordern eine einmalige Systemeinrichtung."
+
+msgid "Enabling…"
+msgstr "Wird aktiviert…"
+
+msgid "Enable CPU controls…"
+msgstr "CPU-Steuerung aktivieren…"
+
+msgid "Enable CPU controls"
+msgstr "CPU-Steuerung aktivieren"
+
+msgid "Monitoring only"
+msgstr "Nur Überwachung"
+
+msgid "Reload data"
+msgstr "Daten neu laden"
+
+msgid "Settings"
+msgstr "Einstellungen"
+
+msgid "Panel:"
+msgstr "Kontrollleiste:"
+
+msgid "Show current frequency"
+msgstr "Aktuelle Frequenz anzeigen"
+
+msgid "Show frequency units"
+msgstr "Frequenzeinheiten anzeigen"
+
+msgid "Show current governor"
+msgstr "Aktuellen Taktregler anzeigen"
+
+msgid "Show label"
+msgstr "Beschriftung anzeigen"
+
+msgid "Label text"
+msgstr "Beschriftungstext"
+
+msgid "Dock icon side padding:"
+msgstr "Seitlicher Abstand des Dock-Symbols:"
+
+msgid "Colours:"
+msgstr "Farben:"
+
+msgid "Use custom status colours"
+msgstr "Benutzerdefinierte Statusfarben verwenden"
+
+msgid "Normal:"
+msgstr "Normal:"
+
+msgid "Warning:"
+msgstr "Warnung:"
+
+msgid "Critical:"
+msgstr "Kritisch:"
+
+msgid "Warning above:"
+msgstr "Warnung ab:"
+
+msgid "Critical above:"
+msgstr "Kritisch ab:"
+
+msgid "Refresh interval (ms):"
+msgstr "Aktualisierungsintervall (ms):"
+
+msgid "Show system load (1/5/15 min)"
+msgstr "Systemlast anzeigen (1/5/15 Min.)"
+
+msgid "Show scrollbar"
+msgstr "Bildlaufleiste anzeigen"
+
+msgid "Show per-core frequency bars"
+msgstr "Frequenzbalken pro Kern anzeigen"
+
+msgid "Show cores that are switched off"
+msgstr "Ausgeschaltete Kerne anzeigen"
+
+msgid "Enable panel text resizing"
+msgstr "Größenanpassung des Texts der Kontrollleiste aktivieren"
+
+msgid "Panel text size (%):"
+msgstr "Textgröße der Kontrollleiste (%):"
+
+msgid "Animate CPU core bars"
+msgstr "CPU-Kernbalken animieren"
+
+msgid "Compact CPU core blocks (66% shorter)"
+msgstr "Kompakte CPU-Kernblöcke (66 % kürzer)"
+
+msgid "This page explains what each part of the widget does. Monitoring works without administrator rights; changes to the CPU or irqbalance use the installed helper and may ask for administrator approval."
+msgstr "Diese Seite erklärt, was die einzelnen Teile des Widgets tun. Die Überwachung funktioniert ohne Administratorrechte; Änderungen an der CPU oder an irqbalance verwenden den installierten Helfer und können eine Administratorgenehmigung anfordern."
+
+msgid "The frequency bars show the current frequency of each CPU thread. Average and Maximum summarize the values currently being read. The bars are display-only."
+msgstr "Die Frequenzbalken zeigen die aktuelle Frequenz jedes CPU-Threads. Durchschnitt und Maximum fassen die aktuell gelesenen Werte zusammen. Die Balken dienen nur der Anzeige."
+
+msgid "The numbered checkboxes under the bars switch individual cores on or off. CPU 0 is normally fixed online. Switching cores off can lower power use, but may also reduce performance."
+msgstr "Die nummerierten Kontrollkästchen unter den Balken schalten einzelne Kerne ein oder aus. CPU 0 ist normalerweise dauerhaft online. Das Ausschalten von Kernen kann den Energieverbrauch senken, aber auch die Leistung verringern."
+
+msgid "The Minimum and Maximum sliders constrain the frequencies the CPU may use. The available range comes from the hardware. PowerDevil or a power-profile change may reset these limits."
+msgstr "Die Schieberegler Minimum und Maximum begrenzen die Frequenzen, die die CPU verwenden darf. Der verfügbare Bereich ergibt sich aus der Hardware. PowerDevil oder ein Wechsel des Energieprofils können diese Grenzen zurücksetzen."
+
+msgid "Turbo boost enables or disables the processor's boost frequency when the driver exposes that control. The switch is unavailable on hardware or drivers that do not support it."
+msgstr "Turbo-Boost aktiviert oder deaktiviert die Boost-Frequenz des Prozessors, wenn der Treiber diese Steuerung anbietet. Der Schalter ist bei Hardware oder Treibern ohne Unterstützung nicht verfügbar."
+
+msgid "The governor selects how the kernel chooses CPU frequencies, from power saving to performance. Mixed means different cores are using different governors. A Fixed frequency control appears for the userspace governor when available."
+msgstr "Der Taktregler legt fest, wie der Kernel die CPU-Frequenzen wählt, von Energiesparen bis Leistung. Gemischt bedeutet, dass verschiedene Kerne unterschiedliche Taktregler verwenden. Wenn der userspace-Taktregler verfügbar ist, erscheint eine Steuerung für eine feste Frequenz."
+
+msgid "Save the current governor, limits, boost and core state as a profile in the popup. Profiles can be applied, renamed or deleted there, and assigned to AC or battery power on the Profiles settings page."
+msgstr "Speichern Sie den aktuellen Taktregler, die Grenzen sowie den Boost- und Kernstatus als Profil im Popup. Profile können dort angewendet, umbenannt oder gelöscht und auf der Einstellungsseite Profile der Netz- oder Batterieversorgung zugewiesen werden."
+
+msgid "When systemd or OpenRC manages irqbalance, the switch stops and disables the service so it cannot move interrupts while cores are hotplugged. Turning the switch off restores the service and its saved OpenRC runlevels. The IRQBALANCE DETECTED line appears under the core controls only while the irqbalance process is detected."
+msgstr "Wenn systemd oder OpenRC irqbalance verwaltet, hält der Schalter den Dienst an und deaktiviert ihn, damit er beim Hotplug von Kernen keine Interrupts verschieben kann. Das Ausschalten des Schalters stellt den Dienst und seine gespeicherten OpenRC-Runlevel wieder her. Die Zeile IRQBALANCE ERKANNT erscheint unter den Kernsteuerungen nur, solange der irqbalance-Prozess erkannt wird."
+
+msgid "Messages and buttons"
+msgstr "Meldungen und Schaltflächen"
+
+msgid "A green message above the footer confirms a completed change or a reload. Errors appear under the header. The refresh icon reloads CPU data; the settings icon opens this dialog."
+msgstr "Eine grüne Meldung über der Fußleiste bestätigt eine abgeschlossene Änderung oder ein Neuladen. Fehler erscheinen unter der Kopfzeile. Das Aktualisierungssymbol lädt die CPU-Daten neu; das Einstellungssymbol öffnet diesen Dialog."
+
+msgid "Panel and permissions"
+msgstr "Kontrollleiste und Berechtigungen"
+
+msgid "The General page controls the compact panel display, colours, core bars and update rate. If CPU controls are unavailable, the popup shows Enable CPU controls so the helper and policy can be installed with administrator authentication."
+msgstr "Die Seite Allgemein steuert die kompakte Anzeige der Kontrollleiste, Farben, Kernbalken und Aktualisierungsrate. Wenn die CPU-Steuerung nicht verfügbar ist, zeigt das Popup CPU-Steuerung aktivieren an, damit Helfer und Richtlinie mit Administrator-Authentifizierung installiert werden können."
+
+msgid "Dock icon side padding"
+msgstr "Seitlicher Abstand des Dock-Symbols"
+
+msgid "Dock icon side padding adds equal empty space on both sides of the compact widget. It controls the compact item's width: increasing it makes the panel item wider without scaling the content. This is a manual user fix for cases where the icon text is pinched by Plasma's dock settings or there is not enough room to expand between two other widgets or icons."
+msgstr "Der seitliche Abstand des Dock-Symbols fügt auf beiden Seiten des kompakten Widgets gleich viel Leerraum hinzu. Er steuert die Breite des kompakten Elements: Eine Erhöhung verbreitert das Element in der Kontrollleiste, ohne den Inhalt zu skalieren. Dies ist eine manuelle Korrektur für Fälle, in denen der Symboltext durch die Dock-Einstellungen von Plasma eingeengt wird oder nicht genug Platz bleibt, um sich zwischen zwei anderen Widgets oder Symbolen auszubreiten."
+
+msgid "Profiles are created from the current settings in the widget popup. Profiles saved here can be assigned to AC and battery power."
+msgstr "Profile werden aus den aktuellen Einstellungen im Widget-Popup erstellt. Hier gespeicherte Profile können der Netz- und Batterieversorgung zugewiesen werden."
+
+msgid "Saved profiles:"
+msgstr "Gespeicherte Profile:"
+
+msgid "No profiles saved yet."
+msgstr "Noch keine Profile gespeichert."
+
+msgid "Startup:"
+msgstr "Beim Start:"
+
+msgid "Restore the last used profile at login (asks for administrator approval)"
+msgstr "Zuletzt verwendetes Profil bei der Anmeldung wiederherstellen (erfordert Administratorgenehmigung)"
+
+msgid "Power events:"
+msgstr "Energieereignisse:"
+
+msgid "Switch profile automatically on AC and battery power"
+msgstr "Profil bei Netz- und Batterieversorgung automatisch wechseln"
+
+msgid "On AC power:"
+msgstr "Bei Netzversorgung:"
+
+msgid "None"
+msgstr "Keine"
+
+msgid "On battery:"
+msgstr "Bei Batterieversorgung:"
+
+msgid "Battery threshold (%):"
+msgstr "Batterieschwelle (%):"
+
+msgid "The battery profile is applied when unplugged at or below this charge level; the AC profile is applied otherwise."
+msgstr "Das Batterieprofil wird angewendet, wenn das Gerät bei oder unter diesem Ladestand vom Netz getrennt ist; andernfalls wird das Netzprofil angewendet."
+
+msgid "Waiting for the current settings change to finish"
+msgstr "Warten auf den Abschluss der aktuellen Einstellungsänderung"
+
+msgid "Reloading CPU data…"
+msgstr "CPU-Daten werden neu geladen…"
+
+msgid "Could not read CPU frequency information from sysfs."
+msgstr "CPU-Frequenzinformationen konnten nicht aus sysfs gelesen werden."
+
+msgid "Monitoring only: install CPU controls with the Enable CPU controls button first."
+msgstr "Nur Überwachung: Installieren Sie zuerst die CPU-Steuerung über die Schaltfläche „CPU-Steuerung aktivieren“."
+
+msgid "Dry run completed"
+msgstr "Testlauf abgeschlossen"
+
+msgid "Settings applied"
+msgstr "Einstellungen angewendet"
+
+msgid "Could not apply the CPU settings."
+msgstr "Die CPU-Einstellungen konnten nicht angewendet werden."
+
+msgid "CPU controls enabled. Refreshing capabilities…"
+msgstr "CPU-Steuerung aktiviert. Funktionen werden aktualisiert…"
+
+msgid "Setup was canceled. Monitoring remains available."
+msgstr "Die Einrichtung wurde abgebrochen. Die Überwachung bleibt verfügbar."
+
+msgid "Could not enable CPU controls. Nothing was changed."
+msgstr "Die CPU-Steuerung konnte nicht aktiviert werden. Es wurde nichts geändert."
+
+msgid "Waiting for administrator authentication…"
+msgstr "Warten auf die Administrator-Authentifizierung…"
+
+msgid "Settings already match the profile"
+msgstr "Einstellungen entsprechen bereits dem Profil"
+
+msgid "Timed out waiting for administrator authentication. Nothing was changed."
+msgstr "Zeitüberschreitung beim Warten auf die Administrator-Authentifizierung. Es wurde nichts geändert."
+
+msgid "Timed out while reading CPU data."
+msgstr "Zeitüberschreitung beim Lesen der CPU-Daten."
+
+msgid "Immutable Linux distributions"
+msgstr "Unveränderliche Linux-Distributionen"
+
+msgid "Some distributions ship a read-only system image, for example SteamOS, Fedora Silverblue and Kinoite, openSUSE Aeon, or any OSTree-based system. The helper and the polkit action live in system directories, so they cannot be installed while the system is immutable: monitoring keeps working, but governor, limits, boost, core and irqbalance controls stay unavailable until immutability is disabled. The widget shows a warning in the popup when it detects such a system."
+msgstr "Einige Distributionen liefern ein schreibgeschütztes Systemabbild, zum Beispiel SteamOS, Fedora Silverblue und Kinoite, openSUSE Aeon oder jedes OSTree-basierte System. Helfer und Polkit-Aktion liegen in Systemverzeichnissen und lassen sich daher nicht installieren, solange das System unveränderlich ist: Die Überwachung funktioniert weiter, aber Regler, Grenzwerte, Turbo, Kerne und irqbalance bleiben nicht verfügbar, bis die Unveränderlichkeit deaktiviert wird. Das Widget zeigt einen Hinweis im Popup, wenn es ein solches System erkennt."
+
+msgid "The procedure differs between distributions and is not performed by the widget. On a Steam Deck running SteamOS it is:"
+msgstr "Das Vorgehen unterscheidet sich je nach Distribution und wird nicht vom Widget durchgeführt. Auf einem Steam Deck mit SteamOS lautet es:"
+
+msgid "Set a password for the deck user first so sudo can prompt for it. After immutability is disabled the helper can be installed; a SteamOS update restores the read-only state, so the helper has to be installed again afterwards. Check your distribution's documentation for the equivalent steps."
+msgstr "Legen Sie zuerst mit passwd ein Passwort für den Benutzer deck an, damit sudo danach fragen kann. Nach dem Deaktivieren der Unveränderlichkeit lässt sich der Helfer installieren; ein SteamOS-Update stellt den schreibgeschützten Zustand wieder her, sodass der Helfer danach erneut installiert werden muss. Die entsprechenden Schritte für Ihre Distribution finden Sie in deren Dokumentation."
+
+msgid "This system is immutable: its system files are read-only. Most CPU controls need the installed helper, which cannot be stored there until immutability is disabled for your distribution. See Information in the settings for the Steam Deck example."
+msgstr "Dieses System ist unveränderlich: Seine Systemdateien sind schreibgeschützt. Die meisten CPU-Steuerungen benötigen den installierten Helfer, der dort erst gespeichert werden kann, wenn die Unveränderlichkeit für Ihre Distribution deaktiviert ist. Das Steam-Deck-Beispiel finden Sie unter Informationen in den Einstellungen."
+
+msgid "CPU controls cannot be installed while this system is immutable. Turn off immutability first; see Information in the settings for the Steam Deck example."
+msgstr "Die CPU-Steuerung kann nicht installiert werden, solange dieses System unveränderlich ist. Deaktivieren Sie zuerst die Unveränderlichkeit; das Steam-Deck-Beispiel finden Sie unter Informationen in den Einstellungen."
+
+msgid "Installed helper is no longer available. Using the bundled helper until CPU controls are installed again."
+msgstr "Der installierte Helfer ist nicht mehr verfügbar. Bis zur erneuten Installation der CPU-Steuerung wird der mitgelieferte Helfer verwendet."
