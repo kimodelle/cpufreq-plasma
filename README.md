@@ -4,6 +4,8 @@ A Plasma 6 port of [CPUFreq by konkor](https://konkor.github.io/cpufreq/)
 ([GitHub](https://github.com/konkor/cpufreq)): per-core monitoring, governor
 and limits, boost, core hotplug, profiles, and AC/battery switching.
 
+![CPU Frequency popup](screenshots/cpufreq-popup.png)
+
 Created and maintained by [kimodelle](https://github.com/kimodelle).
 
 ## Install
